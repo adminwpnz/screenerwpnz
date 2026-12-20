@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,23 +15,28 @@ cfg = AppSettings()
 natr_5m_cache: dict[str, float] = {}
 binance_blocked_until: float = 0.0
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "application/json",
+}
+
 def is_binance_blocked() -> bool:
     return time.time() < binance_blocked_until
 
 def handle_binance_status(r: httpx.Response) -> bool:
     global binance_blocked_until
     if r.status_code in (403, 418, 429, 451):
-        retry_after = int(r.headers.get("Retry-After", "120"))
+        retry_after = int(r.headers.get("Retry-After", "90"))
         wait_sec = max(60, min(retry_after, 600))
         new_until = time.time() + wait_sec
         if new_until > binance_blocked_until:
             binance_blocked_until = new_until
-            print(f"[!] Binance заблокировал запросы (HTTP {r.status_code}). Пауза на {wait_sec} сек.")
+            print(f"[!] Binance ограничил запросы (HTTP {r.status_code}). Пауза на {wait_sec} сек.")
         return False
     return r.status_code == 200
 
 BINANCE_F = "https://" + "fapi.binance" + ".com/fapi/v1"
-BINANCE_S = "https://" + "api.binance" + ".com/api/v3"
+BINANCE_S = "https://" + "data-api.binance" + ".vision/api/v3"
 BYBIT_V5 = "https://" + "api.bybit" + ".com/v5/market"
 OKX_V5 = "https://" + "www.okx" + ".com/api/v5/market"
 
@@ -68,7 +74,7 @@ async def update_natr_5m_loop():
                 bi_items.sort(key=lambda x: x.quote_volume, reverse=True)
                 targets = bi_items[:40]
 
-                async with httpx.AsyncClient(timeout=8.0) as client:
+                async with httpx.AsyncClient(timeout=8.0, headers=HEADERS) as client:
                     async def fetch_one(item):
                         if is_binance_blocked():
                             return
@@ -100,7 +106,7 @@ async def update_natr_5m_loop():
                     await asyncio.gather(*(fetch_one(t) for t in targets))
         except Exception:
             pass
-        await asyncio.sleep(60)
+        await asyncio.sleep(180)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -109,10 +115,10 @@ async def lifespan(app):
     yield
     task.cancel()
 
-app = FastAPI(title="Scalpboard Clone", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="Scalpboard Clone", version="1.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -227,7 +233,7 @@ async def get_klines(
 
     target = min(max(limit, 100), 3000)
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
+        async with httpx.AsyncClient(timeout=12.0, headers=HEADERS) as client:
             all_candles: list[dict] = []
             end_ms: int | None = (end_time * 1000) if end_time else None
 
@@ -390,7 +396,7 @@ async def ws_kline_bridge(
     last_sent = None
 
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx.AsyncClient(timeout=4.0, headers=HEADERS) as client:
             while True:
                 try:
                     if exchange == "binance":
@@ -494,12 +500,10 @@ async def ws_kline_bridge(
                 except Exception:
                     pass
 
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.8)
     except WebSocketDisconnect:
         pass
-densities_cache: dict = {"ts": 0.0, "walls": []}
-
-CLOUD_SCANNER_URL = "https://density-scanner.onrender.com"
+CLOUD_SCANNER_URL = "https://onrender.com"
 densities_cache: dict = {"ts": 0.0, "walls": []}
 
 @app.get("/api/densities")
@@ -510,7 +514,7 @@ async def get_densities(
     now = time.time()
     if now - densities_cache["ts"] < 4.5 and densities_cache["walls"]:
         filtered = [w for w in densities_cache["walls"] if w["usd"] >= min_usd]
-        return {"walls": filtered[:150]}
+        return {"walls": filtered[:800]}
 
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
@@ -524,13 +528,12 @@ async def get_densities(
                     densities_cache["ts"] = now
                     densities_cache["walls"] = walls
                     filtered = [w for w in walls if w["usd"] >= min_usd]
-                    return {"walls": filtered[:150]}
+                    return {"walls": filtered[:800]}
     except Exception:
         pass
 
-    # Резервный локальный сбор (если облако временно недоступно)
     filtered = [w for w in densities_cache["walls"] if w["usd"] >= min_usd]
-    return {"walls": filtered[:150]}
+    return {"walls": filtered[:800]}
 
 @app.post("/api/refresh")
 async def refresh():
@@ -550,4 +553,4 @@ if dist.exists():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))

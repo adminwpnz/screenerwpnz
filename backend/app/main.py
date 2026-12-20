@@ -503,7 +503,9 @@ async def ws_kline_bridge(
                 await asyncio.sleep(0.8)
     except WebSocketDisconnect:
         pass
-CLOUD_SCANNER_URL = "https://" + "density-scanner" + ".onrender.com"
+        
+CLOUD_SCANNER_URL = "https://" + "density-scanner" + ".onrender" + ".com"
+
 densities_cache: dict = {"ts": 0.0, "walls": []}
 
 @app.get("/api/densities")

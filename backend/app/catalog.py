@@ -8,8 +8,10 @@ HEADERS = {
     "Accept": "application/json",
 }
 
-BINANCE_F = "https://" + "fapi.binance" + ".com/fapi/v1"
-BINANCE_S = "https://" + "data-api.binance" + ".vision/api/v3"
+PROXY_BASE = "https://" + "density-scanner" + ".onrender" + ".com/bi-proxy"
+BINANCE_F = f"{PROXY_BASE}/f"
+BINANCE_S = f"{PROXY_BASE}/s"
+
 BYBIT_V5 = "https://" + "api.bybit" + ".com/v5/market"
 OKX_V5 = "https://" + "www.okx" + ".com/api/v5/market"
 
